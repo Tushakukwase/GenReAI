@@ -1,0 +1,923 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>GenReAI - AI vs Real Face Detector</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        'sans': ['Inter', 'system-ui', 'sans-serif'],
+                    },
+                    animation: {
+                        'spin-slow': 'spin 2s linear infinite',
+                        'pulse-slow': 'pulse 3s ease-in-out infinite',
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
+
+        .gradient-bg {
+            background: linear-gradient(135deg, #000000 0%, #1a1a00 50%, #000000 100%);
+        }
+
+        .glass-effect {
+            backdrop-filter: blur(10px);
+            background: rgba(0, 0, 0, 0.8);
+        }
+
+        .border-glow {
+            box-shadow: 0 0 20px rgba(234, 179, 8, 0.3);
+        }
+
+        .text-gradient {
+            background: linear-gradient(90deg, #fbbf24, #f59e0b);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+        }
+
+        .upload-area {
+            transition: all 0.3s ease;
+        }
+
+        .upload-area.drag-over {
+            background: rgba(234, 179, 8, 0.1);
+            border-color: #fbbf24;
+        }
+
+        .history-item {
+            transition: all 0.2s ease;
+        }
+
+        .history-item:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 12px rgba(234, 179, 8, 0.2);
+        }
+
+        .progress-bar {
+            transition: width 1s ease-out;
+        }
+
+        .result-card {
+            animation: slideUp 0.5s ease-out;
+        }
+
+        @keyframes slideUp {
+            from {
+                opacity: 0;
+                transform: translateY(20px);
+            }
+
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        .analyzing-overlay {
+            background: rgba(0, 0, 0, 0.8);
+            backdrop-filter: blur(5px);
+        }
+
+        /* Mobile-only responsive styles - Desktop remains unchanged */
+        @media (max-width: 767px) {
+            .mobile-sidebar {
+                position: fixed;
+                top: 0;
+                left: 0;
+                height: 100vh;
+                z-index: 50;
+                transform: translateX(-100%);
+                transition: transform 0.3s ease-in-out;
+            }
+            
+            .mobile-sidebar.open {
+                transform: translateX(0);
+            }
+            
+            .mobile-overlay {
+                position: fixed;
+                top: 0;
+                left: 0;
+                right: 0;
+                bottom: 0;
+                background: rgba(0, 0, 0, 0.5);
+                z-index: 40;
+                display: none;
+            }
+            
+            .mobile-overlay.show {
+                display: block;
+            }
+            
+            .mobile-main-content {
+                width: 100%;
+                margin-left: 0;
+            }
+            
+            .mobile-header {
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                padding: 1rem;
+                border-bottom: 1px solid rgba(234, 179, 8, 0.2);
+                backdrop-filter: blur(10px);
+                background: rgba(0, 0, 0, 0.8);
+                position: sticky;
+                top: 0;
+                z-index: 30;
+            }
+            
+            .desktop-header {
+                display: none;
+            }
+            
+            .mobile-sidebar .w-80 {
+                width: 280px;
+            }
+        }
+
+        /* Desktop styles - keep original layout */
+        @media (min-width: 768px) {
+            .mobile-header {
+                display: none;
+            }
+            
+            .mobile-overlay {
+                display: none !important;
+            }
+            
+            .mobile-sidebar {
+                position: relative;
+                transform: none;
+                z-index: auto;
+            }
+        }
+
+        /* Touch-friendly buttons for mobile */
+        @media (max-width: 767px) {
+            .touch-target {
+                min-height: 44px;
+                min-width: 44px;
+            }
+        }
+    </style>
+</head>
+
+<body class="gradient-bg min-h-screen font-sans text-white">
+    <!-- Mobile Overlay (hidden on desktop) -->
+    <div id="mobileOverlay" class="mobile-overlay"></div>
+    
+    <div class="min-h-screen flex">
+        <!-- Sidebar - Analysis History -->
+        <div id="sidebar" class="w-80 glass-effect border-r border-yellow-500/20 flex flex-col mobile-sidebar">
+            <!-- History Header -->
+            <div class="p-6 border-b border-yellow-500/20">
+                <div class="flex items-center justify-between mb-4">
+                    <h2 class="text-xl font-bold text-yellow-400 flex items-center gap-2">
+                        <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+                        </svg>
+                        Analysis History
+                    </h2>
+                    <div class="flex items-center gap-2">
+                        <button id="clearHistoryBtn"
+                            class="text-yellow-400/60 hover:text-yellow-400 hover:bg-yellow-500/10 p-2 rounded-lg transition-colors"
+                            style="display: none;">
+                            <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                    d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16">
+                                </path>
+                            </svg>
+                        </button>
+                        <!-- Mobile Close Button (hidden on desktop) -->
+                        <button id="closeSidebar" class="text-yellow-400/60 hover:text-yellow-400 hover:bg-yellow-500/10 p-2 rounded-lg transition-colors touch-target" style="display: none;">
+                            <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
+                            </svg>
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- History List -->
+            <div class="flex-1 overflow-y-auto p-4 space-y-3" id="historyList">
+                <div id="emptyHistory" class="text-center text-yellow-400/60 py-8">
+                    <svg class="h-12 w-12 mx-auto mb-3 opacity-30" fill="none" stroke="currentColor"
+                        viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                            d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+                    </svg>
+                    <p>No analyses yet</p>
+                    <p class="text-sm">Upload an image to get started</p>
+                </div>
+            </div>
+
+            <!-- User Profile Section -->
+            <div class="p-4 border-t border-yellow-500/20 space-y-3">
+                <div class="text-center">
+                    <div class="w-12 h-12 bg-yellow-500/20 rounded-full flex items-center justify-center mx-auto mb-2">
+                        <svg class="h-6 w-6 text-yellow-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"></path>
+                        </svg>
+                    </div>
+                    <p class="text-yellow-100 text-sm font-medium">{{ user_name or 'User' }}</p>
+                    <p class="text-yellow-400/60 text-xs">Premium Member</p>
+                </div>
+
+                <button onclick="window.location.href='/logout'"
+                    class="w-full bg-red-500/10 hover:bg-red-500/20 text-red-400 border border-red-500/30 rounded-lg py-2 px-4 flex items-center justify-center gap-2 transition-colors">
+                    <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                            d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1">
+                        </path>
+                    </svg>
+                    Logout
+                </button>
+            </div>
+        </div>
+
+        <!-- Main Content Area -->
+        <div class="flex-1 flex flex-col mobile-main-content">
+            <!-- Mobile Header (hidden on desktop) -->
+            <div class="mobile-header">
+                <button id="openSidebar" class="text-yellow-400 hover:bg-yellow-500/10 p-2 rounded-lg transition-colors touch-target">
+                    <svg class="h-6 w-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"></path>
+                    </svg>
+                </button>
+                <h1 class="text-2xl font-bold text-gradient">GenReAI</h1>
+                <div class="w-10"></div> <!-- Spacer for centering -->
+            </div>
+            
+            <!-- Desktop Header (hidden on mobile) -->
+            <div class="desktop-header text-center py-8 px-6">
+                <h1 class="text-5xl font-bold text-gradient mb-2">GenReAI</h1>
+                <p class="text-xl text-yellow-100/80">AI vs Real Face Detector</p>
+            </div>
+
+            <!-- Main Content -->
+            <div class="flex-1 px-6 pb-6">
+                <div class="h-full glass-effect border border-yellow-500/20 rounded-xl shadow-2xl border-glow">
+                    <div class="p-8 h-full flex flex-col">
+
+                        <!-- Flash Messages -->
+                        {% with messages = get_flashed_messages() %}
+                        {% if messages %}
+                        <div class="mb-6 space-y-2">
+                            {% for message in messages %}
+                            <div class="bg-red-500/20 border border-red-500/30 text-red-300 px-4 py-3 rounded-lg">
+                                {{ message }}
+                            </div>
+                            {% endfor %}
+                        </div>
+                        {% endif %}
+                        {% endwith %}
+
+                        <div id="flashMessages" class="mb-6 space-y-2"></div>
+
+                        <!-- Upload Area -->
+                        <form id="uploadForm" enctype="multipart/form-data" class="flex-1 flex flex-col">
+                            <div id="uploadSection"
+                                class="upload-area border-2 border-dashed border-yellow-500/30 hover:border-yellow-400 hover:bg-yellow-500/5 rounded-xl p-8 text-center flex-1 flex flex-col justify-center transition-all duration-300">
+                                <input type="file" name="file" id="fileInput" accept="image/*" class="hidden" required>
+
+                                <div id="uploadPrompt" class="space-y-6">
+                                    <svg class="mx-auto h-20 w-20 text-yellow-400/60" fill="none" stroke="currentColor"
+                                        viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                            d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12">
+                                        </path>
+                                    </svg>
+                                    <div>
+                                        <button type="button" id="chooseFileBtn"
+                                            class="bg-gradient-to-r from-yellow-600 to-yellow-500 hover:from-yellow-700 hover:to-yellow-600 text-black font-semibold text-lg px-8 py-3 rounded-lg transition-all duration-200 transform hover:scale-105">
+                                            <svg class="inline-block mr-2 h-5 w-5" fill="none" stroke="currentColor"
+                                                viewBox="0 0 24 24">
+                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                                    d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z">
+                                                </path>
+                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                                    d="M15 13a3 3 0 11-6 0 3 3 0 016 0z"></path>
+                                            </svg>
+                                            Choose Image
+                                        </button>
+                                    </div>
+                                    <p class="text-yellow-100/70 text-lg">or drag and drop an image here</p>
+                                    <p class="text-sm text-yellow-400/60">Analysis will start automatically after upload
+                                    </p>
+                                </div>
+
+                                <div id="imagePreview" class="space-y-6 hidden">
+                                    <div class="relative inline-block">
+                                        <div id="analyzingOverlay"
+                                            class="absolute inset-0 analyzing-overlay rounded-lg flex items-center justify-center z-10 hidden">
+                                            <div class="text-yellow-400 text-center">
+                                                <svg class="h-12 w-12 animate-spin mx-auto mb-3" fill="none"
+                                                    viewBox="0 0 24 24">
+                                                    <circle class="opacity-25" cx="12" cy="12" r="10"
+                                                        stroke="currentColor" stroke-width="4"></circle>
+                                                    <path class="opacity-75" fill="currentColor"
+                                                        d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z">
+                                                    </path>
+                                                </svg>
+                                                <p class="text-lg font-semibold">Analyzing...</p>
+                                            </div>
+                                        </div>
+                                        <img id="selectedImage" src="" alt="Selected image"
+                                            class="max-w-full max-h-96 rounded-lg shadow-lg transition-all duration-500 border-2 border-yellow-500/30">
+                                        <div id="resultBadge"
+                                            class="absolute -top-3 -right-3 p-3 rounded-full shadow-lg hidden">
+                                            <svg class="h-8 w-8 text-white" fill="none" stroke="currentColor"
+                                                viewBox="0 0 24 24">
+                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                                    d="M5 13l4 4L19 7"></path>
+                                            </svg>
+                                        </div>
+                                    </div>
+
+                                    <div id="fileInfo"
+                                        class="text-sm text-yellow-100/80 bg-yellow-500/10 border border-yellow-500/20 p-3 rounded-lg">
+                                        <div><strong>File:</strong> <span id="fileName"></span></div>
+                                        <div><strong>Size:</strong> <span id="fileSize"></span></div>
+                                    </div>
+
+                                    <button type="button" id="uploadNewBtn"
+                                        class="border border-yellow-500/30 text-yellow-400 hover:bg-yellow-500/10 bg-transparent px-6 py-3 rounded-lg transition-colors">
+                                        Upload New Image
+                                    </button>
+                                </div>
+                            </div>
+                        </form>
+
+                        <!-- Results Section -->
+                        <div id="resultsSection" class="mt-8 space-y-6 hidden result-card">
+                            <div id="predictionResult" class="text-center p-6 rounded-xl text-white font-bold text-2xl">
+                                <!-- Result message will be inserted here -->
+                            </div>
+
+                            <div class="grid grid-cols-2 gap-6">
+                                <!-- Real Percentage -->
+                                <div class="text-center">
+                                    <div id="realPercentage" class="text-3xl font-bold text-green-400 mb-2">0%</div>
+                                    <div class="text-lg font-semibold text-green-300 mb-3">Real</div>
+                                    <div class="w-full bg-yellow-500/20 rounded-full h-6 overflow-hidden">
+                                        <div id="realProgressBar"
+                                            class="h-full bg-gradient-to-r from-green-500 to-emerald-500 progress-bar"
+                                            style="width: 0%"></div>
+                                    </div>
+                                </div>
+
+                                <!-- AI Percentage -->
+                                <div class="text-center">
+                                    <div id="aiPercentage" class="text-3xl font-bold text-red-400 mb-2">0%</div>
+                                    <div class="text-lg font-semibold text-red-300 mb-3">AI Generated</div>
+                                    <div class="w-full bg-yellow-500/20 rounded-full h-6 overflow-hidden">
+                                        <div id="aiProgressBar"
+                                            class="h-full bg-gradient-to-r from-red-500 to-orange-500 progress-bar"
+                                            style="width: 0%"></div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Global variables
+        let analysisHistory = [];
+        let currentPrediction = null;
+
+        // Utility functions
+        function formatFileSize(bytes) {
+            if (bytes === 0) return '0 Bytes';
+            const k = 1024;
+            const sizes = ['Bytes', 'KB', 'MB', 'GB'];
+            const i = Math.floor(Math.log(bytes) / Math.log(k));
+            return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
+        }
+
+        function showFlashMessage(message, type = 'error') {
+            const flashMessages = document.getElementById('flashMessages');
+            const flashMessage = document.createElement('div');
+
+            let bgColor, borderColor, textColor;
+            if (type === 'success') {
+                bgColor = 'bg-green-500/20';
+                borderColor = 'border-green-500/30';
+                textColor = 'text-green-300';
+            } else {
+                bgColor = 'bg-red-500/20';
+                borderColor = 'border-red-500/30';
+                textColor = 'text-red-300';
+            }
+
+            flashMessage.className = `${bgColor} border ${borderColor} ${textColor} px-4 py-3 rounded-lg`;
+            flashMessage.textContent = message;
+            flashMessages.appendChild(flashMessage);
+
+            setTimeout(() => {
+                if (flashMessage.parentNode) {
+                    flashMessage.parentNode.removeChild(flashMessage);
+                }
+            }, 5000);
+        }
+
+        function clearFlashMessages() {
+            document.getElementById('flashMessages').innerHTML = '';
+        }
+
+        // File handling
+        function handleFileSelect(file) {
+            if (!file || !file.type.startsWith('image/')) {
+                showFlashMessage('Please select a valid image file');
+                return;
+            }
+
+            if (file.size > 16 * 1024 * 1024) {
+                showFlashMessage('File size exceeds 16MB limit');
+                return;
+            }
+
+            clearFlashMessages();
+
+            // Show file info
+            document.getElementById('fileName').textContent = file.name;
+            document.getElementById('fileSize').textContent = formatFileSize(file.size);
+
+            // Create image preview
+            const reader = new FileReader();
+            reader.onload = function (e) {
+                document.getElementById('selectedImage').src = e.target.result;
+                document.getElementById('uploadPrompt').classList.add('hidden');
+                document.getElementById('imagePreview').classList.remove('hidden');
+
+                // Auto-analyze after a short delay
+                setTimeout(() => analyzeImage(file, e.target.result), 500);
+            };
+            reader.readAsDataURL(file);
+        }
+
+        // Analysis function
+        async function analyzeImage(file, imageUrl) {
+            document.getElementById('analyzingOverlay').classList.remove('hidden');
+            document.getElementById('resultsSection').classList.add('hidden');
+
+            const formData = new FormData();
+            formData.append('file', file);
+
+            try {
+                const response = await fetch('/api/predict', {
+                    method: 'POST',
+                    body: formData
+                });
+
+                const result = await response.json();
+
+                if (result.success) {
+                    displayResults(result, imageUrl, file.name);
+                    addToHistory(result, imageUrl, file.name);
+                } else {
+                    showFlashMessage(result.error || 'Analysis failed');
+                }
+            } catch (error) {
+                console.error('Error:', error);
+                showFlashMessage('Network error. Please try again.');
+            } finally {
+                document.getElementById('analyzingOverlay').classList.add('hidden');
+            }
+        }
+
+        // Display results
+        function displayResults(prediction, imageUrl, fileName) {
+            currentPrediction = prediction;
+
+            // Update image styling
+            const selectedImage = document.getElementById('selectedImage');
+            const resultBadge = document.getElementById('resultBadge');
+
+            if (prediction.class === 'real') {
+                selectedImage.className = 'max-w-full max-h-96 rounded-lg shadow-lg transition-all duration-500 border-4 border-green-500';
+                resultBadge.className = 'absolute -top-3 -right-3 p-3 rounded-full shadow-lg bg-green-500';
+                resultBadge.innerHTML = '<svg class="h-8 w-8 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path></svg>';
+            } else {
+                selectedImage.className = 'max-w-full max-h-96 rounded-lg shadow-lg transition-all duration-500 border-4 border-red-500';
+                resultBadge.className = 'absolute -top-3 -right-3 p-3 rounded-full shadow-lg bg-red-500';
+                resultBadge.innerHTML = '<svg class="h-8 w-8 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>';
+            }
+            resultBadge.classList.remove('hidden');
+
+            // Update result message
+            const predictionResult = document.getElementById('predictionResult');
+            if (prediction.class === 'real') {
+                predictionResult.className = 'text-center p-6 rounded-xl text-white font-bold text-2xl bg-gradient-to-r from-green-500 to-emerald-600';
+                predictionResult.innerHTML = '✅ This appears to be a REAL human face!';
+            } else {
+                predictionResult.className = 'text-center p-6 rounded-xl text-white font-bold text-2xl bg-gradient-to-r from-red-500 to-orange-500';
+                predictionResult.innerHTML = '❌ This appears to be an AI-GENERATED face!';
+            }
+
+            // Animate percentages
+            animateValue('realPercentage', 0, prediction.probabilities.real, 1500);
+            animateValue('aiPercentage', 0, prediction.probabilities.ai, 1500);
+
+            // Animate progress bars
+            setTimeout(() => {
+                document.getElementById('realProgressBar').style.width = prediction.probabilities.real + '%';
+                document.getElementById('aiProgressBar').style.width = prediction.probabilities.ai + '%';
+            }, 100);
+
+            // Show results
+            document.getElementById('resultsSection').classList.remove('hidden');
+            document.getElementById('resultsSection').scrollIntoView({ behavior: 'smooth' });
+        }
+
+        // Animate value changes
+        function animateValue(elementId, start, end, duration) {
+            const element = document.getElementById(elementId);
+            let startTimestamp = null;
+
+            const step = (timestamp) => {
+                if (!startTimestamp) startTimestamp = timestamp;
+                const progress = Math.min((timestamp - startTimestamp) / duration, 1);
+                const value = Math.floor(progress * (end - start) + start);
+                element.textContent = value.toFixed(0) + '%';
+
+                if (progress < 1) {
+                    window.requestAnimationFrame(step);
+                }
+            };
+            window.requestAnimationFrame(step);
+        }
+
+        // History management
+        function addToHistory(prediction, imageUrl, fileName) {
+            // Note: The actual saving to database is handled by the backend
+            // when the prediction is made. Here we just add to local display
+            // and reload from server to get the database ID
+
+            const historyItem = {
+                id: Date.now().toString(), // Temporary ID until we reload from server
+                class: prediction.class,
+                message: prediction.message,
+                probabilities: prediction.probabilities,
+                imageUrl: imageUrl,
+                fileName: fileName,
+                timestamp: new Date()
+            };
+
+            analysisHistory.unshift(historyItem);
+            updateHistoryDisplay();
+
+            // Reload history from server to get proper database IDs
+            setTimeout(() => {
+                loadUserHistory();
+            }, 1000);
+        }
+
+        function updateHistoryDisplay() {
+            const historyList = document.getElementById('historyList');
+            const emptyHistory = document.getElementById('emptyHistory');
+            const clearBtn = document.getElementById('clearHistoryBtn');
+
+            if (analysisHistory.length === 0) {
+                emptyHistory.classList.remove('hidden');
+                clearBtn.style.display = 'none';
+                return;
+            }
+
+            emptyHistory.classList.add('hidden');
+            clearBtn.style.display = 'block';
+
+            // Clear existing items except empty state
+            const existingItems = historyList.querySelectorAll('.history-item');
+            existingItems.forEach(item => item.remove());
+
+            // Add history items
+            analysisHistory.forEach(item => {
+                const historyElement = createHistoryElement(item);
+                historyList.appendChild(historyElement);
+            });
+        }
+
+        function createHistoryElement(item) {
+            const div = document.createElement('div');
+            div.className = 'history-item bg-yellow-500/5 border border-yellow-500/20 hover:bg-yellow-500/10 cursor-pointer rounded-lg p-3 group relative';
+            div.onclick = () => selectFromHistory(item);
+
+            // Use image_path if available, otherwise fall back to imageUrl
+            let imageUrl;
+            if (item.image_path) {
+                // If image_path starts with 'uploads/', use it directly with /static/
+                imageUrl = item.image_path.startsWith('uploads/') ? `/static/${item.image_path}` : `/uploads/${item.image_path}`;
+            } else if (item.imageUrl) {
+                imageUrl = item.imageUrl;
+            } else {
+                // Fallback to filename
+                imageUrl = `/static/uploads/${item.filename}`;
+            }
+            
+            const predictionClass = item.prediction ? item.prediction.class : item.class;
+            const probabilities = item.prediction ? item.prediction.probabilities : item.probabilities;
+            const fileName = item.filename || item.fileName;
+            
+
+
+            div.innerHTML = `
+                <div class="flex gap-3">
+                    <div class="relative">
+                        <img src="${imageUrl}" alt="${fileName}" class="w-16 h-16 object-cover rounded-lg border-2 ${predictionClass === 'real' ? 'border-green-500' : 'border-red-500'}" 
+                             onerror="this.src='/static/uploads/placeholder.jpg'; this.onerror=null;">
+                        <div class="absolute -top-1 -right-1 p-1 rounded-full ${predictionClass === 'real' ? 'bg-green-500' : 'bg-red-500'}">
+                            ${predictionClass === 'real' ?
+                    '<svg class="h-3 w-3 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path></svg>' :
+                    '<svg class="h-3 w-3 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>'
+                }
+                        </div>
+                    </div>
+                    <div class="flex-1 min-w-0">
+                        <p class="text-yellow-100 text-sm font-medium truncate">${fileName}</p>
+                        <p class="text-xs font-semibold ${predictionClass === 'real' ? 'text-green-400' : 'text-red-400'}">
+                            ${predictionClass === 'real' ? 'REAL' : 'AI'} (${probabilities[predictionClass].toFixed(0)}%)
+                        </p>
+                        <p class="text-yellow-400/50 text-xs">${new Date(item.timestamp).toLocaleTimeString()}</p>
+                    </div>
+                    <button onclick="deleteHistoryItem(event, '${item.id}')" class="opacity-0 group-hover:opacity-100 transition-opacity duration-200 text-red-400 hover:text-red-300 hover:bg-red-500/10 p-1 rounded">
+                        <svg class="h-3 w-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path>
+                        </svg>
+                    </button>
+                </div>
+            `;
+
+            return div;
+        }
+
+        function selectFromHistory(historyItem) {
+            let imageUrl;
+            if (historyItem.image_path) {
+                // If image_path starts with 'uploads/', use it directly with /static/
+                imageUrl = historyItem.image_path.startsWith('uploads/') ? `/static/${historyItem.image_path}` : `/uploads/${historyItem.image_path}`;
+            } else if (historyItem.imageUrl) {
+                imageUrl = historyItem.imageUrl;
+            } else {
+                // Fallback to filename
+                imageUrl = `/static/uploads/${historyItem.filename}`;
+            }
+            
+            const fileName = historyItem.filename || historyItem.fileName;
+            const prediction = historyItem.prediction || historyItem;
+
+
+
+            document.getElementById('selectedImage').src = imageUrl;
+            document.getElementById('fileName').textContent = fileName;
+            document.getElementById('fileSize').textContent = 'From History';
+
+            document.getElementById('uploadPrompt').classList.add('hidden');
+            document.getElementById('imagePreview').classList.remove('hidden');
+
+            displayResults(prediction, imageUrl, fileName);
+        }
+
+        // Reset analysis to upload new image
+        function resetAnalysis() {
+            document.getElementById('uploadPrompt').classList.remove('hidden');
+            document.getElementById('imagePreview').classList.add('hidden');
+            document.getElementById('resultsSection').classList.add('hidden');
+            document.getElementById('fileInput').value = '';
+            currentPrediction = null;
+        }
+
+        // Load user history from server
+        async function loadUserHistory() {
+            try {
+                const response = await fetch('/api/history');
+                const result = await response.json();
+
+                if (result.success) {
+                    analysisHistory = result.history;
+                    updateHistoryDisplay();
+                } else {
+                    console.error('Failed to load history:', result.error);
+                }
+            } catch (error) {
+                console.error('Error loading history:', error);
+            }
+        }
+
+        async function deleteHistoryItem(event, itemId) {
+            event.stopPropagation();
+
+            try {
+                const response = await fetch(`/api/history/${itemId}`, {
+                    method: 'DELETE'
+                });
+
+                const result = await response.json();
+
+                if (result.success) {
+                    // Remove from local array
+                    analysisHistory = analysisHistory.filter(item => item.id !== itemId);
+                    updateHistoryDisplay();
+                    showFlashMessage('History item deleted successfully', 'success');
+                } else {
+                    showFlashMessage(result.error || 'Failed to delete history item');
+                }
+            } catch (error) {
+                console.error('Error deleting history item:', error);
+                showFlashMessage('Network error while deleting history item');
+            }
+        }
+
+        async function clearHistory() {
+            if (!confirm('Are you sure you want to clear all analysis history? This action cannot be undone.')) {
+                return;
+            }
+
+            try {
+                const response = await fetch('/api/history', {
+                    method: 'DELETE'
+                });
+
+                const result = await response.json();
+
+                if (result.success) {
+                    analysisHistory = [];
+                    updateHistoryDisplay();
+                    showFlashMessage(`Cleared ${result.deleted_count} history items`, 'success');
+                } else {
+                    showFlashMessage(result.error || 'Failed to clear history');
+                }
+            } catch (error) {
+                console.error('Error clearing history:', error);
+                showFlashMessage('Network error while clearing history');
+            }
+        }
+
+        function resetAnalysis() {
+            document.getElementById('fileInput').value = '';
+            document.getElementById('uploadPrompt').classList.remove('hidden');
+            document.getElementById('imagePreview').classList.add('hidden');
+            document.getElementById('resultsSection').classList.add('hidden');
+            document.getElementById('resultBadge').classList.add('hidden');
+            clearFlashMessages();
+        }
+
+        // Load user history from server
+        async function loadUserHistory() {
+            try {
+                const response = await fetch('/api/history');
+                const data = await response.json();
+
+                if (data.success && data.history) {
+                    analysisHistory = data.history.map(item => ({
+                        id: item.id,
+                        class: item.prediction.class,
+                        message: item.prediction.message,
+                        probabilities: item.prediction.probabilities,
+                        imageUrl: null, // We'll need to handle image storage separately
+                        fileName: item.filename,
+                        timestamp: new Date(item.timestamp)
+                    }));
+                    updateHistoryDisplay();
+                }
+            } catch (error) {
+                console.error('Error loading user history:', error);
+            }
+        }
+
+        // Event listeners
+        document.addEventListener('DOMContentLoaded', function () {
+            const fileInput = document.getElementById('fileInput');
+            const chooseFileBtn = document.getElementById('chooseFileBtn');
+            const uploadSection = document.getElementById('uploadSection');
+            const uploadNewBtn = document.getElementById('uploadNewBtn');
+            const clearHistoryBtn = document.getElementById('clearHistoryBtn');
+
+            // Load user history on page load
+            loadUserHistory();
+
+            // File input change
+            fileInput.addEventListener('change', function (e) {
+                const file = e.target.files[0];
+                if (file) {
+                    handleFileSelect(file);
+                }
+            });
+
+            // Choose file button
+            chooseFileBtn.addEventListener('click', function () {
+                fileInput.click();
+            });
+
+            // Upload new button
+            uploadNewBtn.addEventListener('click', resetAnalysis);
+
+            // Clear history button
+            clearHistoryBtn.addEventListener('click', clearHistory);
+
+            // Drag and drop
+            ['dragenter', 'dragover', 'dragleave', 'drop'].forEach(eventName => {
+                uploadSection.addEventListener(eventName, function (e) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                }, false);
+            });
+
+            ['dragenter', 'dragover'].forEach(eventName => {
+                uploadSection.addEventListener(eventName, function () {
+                    uploadSection.classList.add('drag-over');
+                }, false);
+            });
+
+            ['dragleave', 'drop'].forEach(eventName => {
+                uploadSection.addEventListener(eventName, function () {
+                    uploadSection.classList.remove('drag-over');
+                }, false);
+            });
+
+            uploadSection.addEventListener('drop', function (e) {
+                const files = e.dataTransfer.files;
+                if (files.length > 0) {
+                    handleFileSelect(files[0]);
+                }
+            }, false);
+
+            // Mobile-only functionality
+            const sidebar = document.getElementById('sidebar');
+            const openSidebarBtn = document.getElementById('openSidebar');
+            const closeSidebarBtn = document.getElementById('closeSidebar');
+            const mobileOverlay = document.getElementById('mobileOverlay');
+
+            // Show/hide mobile elements based on screen size
+            function updateMobileElements() {
+                const isMobile = window.innerWidth < 768;
+                
+                if (closeSidebarBtn) {
+                    closeSidebarBtn.style.display = isMobile ? 'block' : 'none';
+                }
+            }
+
+            // Open sidebar on mobile
+            if (openSidebarBtn) {
+                openSidebarBtn.addEventListener('click', function () {
+                    sidebar.classList.add('open');
+                    mobileOverlay.classList.add('show');
+                    document.body.style.overflow = 'hidden';
+                });
+            }
+
+            // Close sidebar on mobile
+            function closeSidebar() {
+                sidebar.classList.remove('open');
+                mobileOverlay.classList.remove('show');
+                document.body.style.overflow = '';
+            }
+
+            if (closeSidebarBtn) {
+                closeSidebarBtn.addEventListener('click', closeSidebar);
+            }
+
+            // Close sidebar when clicking overlay
+            if (mobileOverlay) {
+                mobileOverlay.addEventListener('click', closeSidebar);
+            }
+
+            // Close sidebar when selecting a history item on mobile
+            const originalSelectFromHistory = window.selectFromHistory;
+            window.selectFromHistory = function(historyItem) {
+                originalSelectFromHistory(historyItem);
+                if (window.innerWidth < 768) {
+                    closeSidebar();
+                }
+            };
+
+            // Handle window resize
+            window.addEventListener('resize', function() {
+                updateMobileElements();
+                if (window.innerWidth >= 768) {
+                    closeSidebar();
+                }
+            });
+
+            // Initialize mobile elements
+            updateMobileElements();
+        });
+    </script>
+</body>
+
+</html>
